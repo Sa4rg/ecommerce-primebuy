@@ -10,6 +10,7 @@ const checkoutModule = require("../checkout.service");
 let cartService;
 let checkoutService;
 let productsService;
+let fxService;
 let checkoutsStore;
 const TEST_USER_ID = "user-test-1";
 
@@ -39,11 +40,20 @@ beforeEach(() => {
     idGenerator: () => "cart-1",
   });
 
+  fxService = {
+    getLatestRate: async () => ({
+      rate: 40,
+      rateDate: "2023-01-01",
+      source: "BCV"
+    }),
+  };
+
   // Create checkout service with factory
   checkoutService = checkoutModule.createCheckoutService({
     cartService,
     productsService,
     checkoutsStore,
+    fxService,
     idGenerator: () => "checkout-1",
   });
 });
@@ -53,13 +63,6 @@ describe("createCheckout", () => {
     // Arrange: create cart with items and exchange rate
     const { cartId } = await cartService.createCart(TEST_USER_ID);
     await cartService.addItem(cartId, "product-1", 2);
-    await cartService.updateMetadata(cartId, {
-      displayCurrency: "VES",
-      exchangeRate: {
-        usdToVes: 40,
-        asOf: "2023-01-01T00:00:00.000Z",
-      },
-    });
 
     // Act
     const checkout = await checkoutService.createCheckout(cartId, TEST_USER_ID);
@@ -72,7 +75,7 @@ describe("createCheckout", () => {
     expect(checkout.exchangeRate).toMatchObject({
       provider: "BCV",
       usdToVes: 40,
-      asOf: "2023-01-01T00:00:00.000Z",
+      asOf: "2023-01-01",
     });
     expect(checkout.shippingAddress).toBeNull();
     expect(checkout.billingAddress).toBeNull();
@@ -81,23 +84,31 @@ describe("createCheckout", () => {
     expect(checkoutsStore.get("checkout-1")).toMatchObject({
         checkoutId: "checkout-1",
         cartId,
-        });
-    });
+      });
+  });
 
-  test("should create a checkout with subtotalVES null when exchange rate is missing", async () => {
-    // Arrange: create cart with items but no exchange rate
+  test("should set subtotalVES to null when there is no exchange rate in the system", async () => {
+    fxService.getLatestRate = async () => null;
     const { cartId } = await cartService.createCart(TEST_USER_ID);
     await cartService.addItem(cartId, "product-1", 1);
 
-    // Act
     const checkout = await checkoutService.createCheckout(cartId, TEST_USER_ID);
 
-    // Assert
-    expect(checkout.totals.subtotalUSD).toBe(10);
     expect(checkout.totals.subtotalVES).toBeNull();
     expect(checkout.exchangeRate).toBeNull();
-    expect(checkout.shippingAddress).toBeNull();
-    expect(checkout.billingAddress).toBeNull();
+  });
+
+  test("should ignore the exchange rate stored in the cart", async () => {
+    const { cartId } = await cartService.createCart(TEST_USER_ID);
+    await cartService.addItem(cartId, "product-1", 2);
+    await cartService.updateMetadata(cartId, {
+      displayCurrency: "VES",
+      exchangeRate: { usdToVes: 1, asOf: "2026-01-01T00:00:00.000Z" },
+    });
+
+    const checkout = await checkoutService.createCheckout(cartId, TEST_USER_ID);
+
+    expect(checkout.totals.subtotalVES).toBe(800); // 20 USD x 40 (system rate), not x 1
   });
 
   test("should throw 404 when cart does not exist", async () => {

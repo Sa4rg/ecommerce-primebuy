@@ -20,6 +20,7 @@ let checkoutService;
 let paymentsService;
 let ordersService;
 let productsService;
+let fxService;
 let cartsStore;
 let checkoutsStore;
 let paymentsStore;
@@ -53,11 +54,20 @@ beforeEach(() => {
     idGenerator: () => "cart-1",
   });
 
+  fxService = {
+    getLatestRate: async () => ({
+      rate: 40,
+      rateDate: "2023-01-01",
+      source: "BCV"
+    }),
+  };
+
   // Create checkout service with factory
   checkoutService = checkoutModule.createCheckoutService({
     cartService,
     productsService,
     checkoutsStore,
+    fxService,
     idGenerator: () => "checkout-1",
   });
 
@@ -102,18 +112,6 @@ describe("createOrderFromPayment", () => {
     // Arrange: create full flow: cart → product → checkout → payment → submit → confirm
     const { cartId } = await cartService.createCart(TEST_USER_ID);
     await cartService.addItem(cartId, "product-1", 2);
-    await cartService.updateMetadata(cartId, {
-      displayCurrency: "USD",
-      customer: {
-        email: "test@example.com",
-        name: "Test User",
-        phone: "+1234567890",
-      },
-      exchangeRate: {
-        usdToVes: 40,
-        asOf: "2023-01-01T00:00:00.000Z",
-      },
-    });
 
     const checkout = await checkoutService.createCheckout(cartId, TEST_USER_ID );
     const checkoutId = checkout.checkoutId;
@@ -173,7 +171,7 @@ describe("createOrderFromPayment", () => {
       expect.objectContaining({
         provider: "BCV",
         usdToVes: 40,
-        asOf: "2023-01-01T00:00:00.000Z",
+        asOf: "2023-01-01",
       })
     );
 
