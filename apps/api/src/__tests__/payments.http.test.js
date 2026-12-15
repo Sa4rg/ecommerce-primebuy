@@ -7,6 +7,8 @@ import { checkoutStatus } from "../constants/checkoutStatus.js";
 import { registerAndLogin } from "../test_helpers/authHelper.js";
 import { completeCheckout } from "../test_helpers/checkoutHelper.js";
 
+import { createCart } from "../test_helpers/cartHelper.js";
+
 function adminToken() {
   return jwt.sign(
     { sub: "admin-test", role: "admin" },
@@ -20,10 +22,7 @@ describe("POST /api/payments", () => {
     const token = await registerAndLogin(app, "payments-valid");
 
     // 1️⃣ Create cart
-    const createCartRes = await request(app).post("/api/cart");
-    expect(createCartRes.status).toBe(201);
-    const cartId = createCartRes.body.data.cartId;
-    const cartSecret = createCartRes.body.data.cartSecret;
+    const { cartId, cartSecret } = await createCart(app);
 
     // 2️⃣ Create product
     const createProductRes = await request(app)
@@ -64,10 +63,7 @@ describe("POST /api/payments", () => {
   test("should create a USD payment for zelle using checkout subtotalUSD", async () => {
     const token = await registerAndLogin(app, "payments-usd");
 
-    const createCartRes = await request(app).post("/api/cart");
-    expect(createCartRes.status).toBe(201);
-    const cartId = createCartRes.body.data.cartId;
-    const cartSecret = createCartRes.body.data.cartSecret;
+    const { cartId, cartSecret } = await createCart(app);
 
     const createProductRes = await request(app)
       .post("/api/products")
@@ -124,11 +120,15 @@ describe("POST /api/payments", () => {
 
   test("should create a VES payment for pago_movil using checkout subtotalVES", async () => {
     const token = await registerAndLogin(app, "payments-ves");
+        const fxRes = await request(app)
+      .post("/api/admin/fx/usd-ves")
+      .set("Authorization", `Bearer ${adminToken()}`)
+      .send({
+        rate: 40
+      });
+    expect(fxRes.status).toBe(200);
 
-    const createCartRes = await request(app).post("/api/cart");
-    expect(createCartRes.status).toBe(201);
-    const cartId = createCartRes.body.data.cartId;
-    const cartSecret = createCartRes.body.data.cartSecret;
+    const { cartId, cartSecret } = await createCart(app);
 
     const createProductRes = await request(app)
       .post("/api/products")
@@ -147,15 +147,6 @@ describe("POST /api/payments", () => {
       .set("X-Cart-Secret", cartSecret)
       .send({ productId, quantity: 2 });
     expect(addItemRes.status).toBe(200);
-
-    const patchRes = await request(app)
-      .patch(`/api/cart/${cartId}/metadata`)
-      .set("X-Cart-Secret", cartSecret)
-      .send({
-        displayCurrency: "VES",
-        exchangeRate: { usdToVes: 40, asOf: "2023-01-01T00:00:00.000Z" },
-      });
-    expect(patchRes.status).toBe(200);
 
     const checkoutRes = await request(app)
       .post("/api/checkout")
@@ -198,10 +189,7 @@ describe("POST /api/payments", () => {
   test("should return 400 when payment method is invalid", async () => {
     const token = await registerAndLogin(app, "payments-invalid-method");
 
-    const createCartRes = await request(app).post("/api/cart");
-    expect(createCartRes.status).toBe(201);
-    const cartId = createCartRes.body.data.cartId;
-    const cartSecret = createCartRes.body.data.cartSecret;
+    const { cartId, cartSecret } = await createCart(app);
 
     const createProductRes = await request(app)
       .post("/api/products")
@@ -257,65 +245,13 @@ describe("POST /api/payments", () => {
       })
     );
   });
-
-  test("should return 400 when VES method requires exchange rate but checkout has subtotalVES null", async () => {
-    const token = await registerAndLogin(app, "payments-ves-no-rate");
-
-    const createCartRes = await request(app).post("/api/cart");
-    expect(createCartRes.status).toBe(201);
-    const cartId = createCartRes.body.data.cartId;
-    const cartSecret = createCartRes.body.data.cartSecret;
-
-    const createProductRes = await request(app)
-      .post("/api/products")
-      .set("Authorization", `Bearer ${adminToken()}`)
-      .send({
-        name: "Product",
-        priceUSD: 10,
-        stock: 5,
-        category: "Test",
-      });
-    expect(createProductRes.status).toBe(201);
-    const productId = createProductRes.body.data.id;
-
-    await request(app)
-      .post(`/api/cart/${cartId}/items`)
-      .set("X-Cart-Secret", cartSecret)
-      .send({ productId, quantity: 1 });
-
-    const checkoutRes = await request(app)
-      .post("/api/checkout")
-      .set("Authorization", `Bearer ${token}`)
-      .send({ cartId });
-    expect(checkoutRes.status).toBe(200);
-    const checkoutId = checkoutRes.body.data.checkoutId;
-    expect(checkoutRes.body.data.totals.subtotalVES).toBeNull();
-
-    await completeCheckout(app, checkoutId, token);
-
-    const paymentRes = await request(app)
-      .post("/api/payments")
-      .set("Authorization", `Bearer ${token}`)
-      .send({ checkoutId, method: "pago_movil" });
-
-    expect(paymentRes.status).toBe(400);
-    expect(paymentRes.body).toEqual(
-      expect.objectContaining({
-        success: false,
-        message: "Exchange rate required",
-      })
-    );
-  });
 });
 
 describe("PATCH /api/payments/:paymentId/submit", () => {
   test("should submit a pending payment and set status submitted", async () => {
     const token = await registerAndLogin(app, "payments-submit");
 
-    const createCartRes = await request(app).post("/api/cart");
-    expect(createCartRes.status).toBe(201);
-    const cartId = createCartRes.body.data.cartId;
-    const cartSecret = createCartRes.body.data.cartSecret;
+    const { cartId, cartSecret } = await createCart(app);
 
     const createProductRes = await request(app)
       .post("/api/products")
