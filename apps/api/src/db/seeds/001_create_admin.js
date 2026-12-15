@@ -4,31 +4,34 @@
  * Run: pnpm --filter api exec knex seed:run --specific=001_create_admin.js
  * 
  * Creates an admin user if it doesn't exist.
- * 
- * Default credentials:
- * - Email: admin@ecommerce.com
- * - Password: Admin123!
  */
 
 const crypto = require('crypto');
 const argon2 = require('argon2');
+require('dotenv').config();
 
-const ADMIN_EMAIL = 'admin@primebuy.com';
-const ADMIN_PASSWORD = 'Admin123!';
+const { ADMIN_EMAIL, ADMIN_PASSWORD } = process.env;
 
 /**
  * @param { import("knex").Knex } knex
  * @returns { Promise<void> }
  */
 exports.seed = async function(knex) {
+  // check if admin credentials are provided
+  if (!ADMIN_EMAIL || !ADMIN_PASSWORD) {
+    throw new Error('Admin email and password must be provided');
+  }
+
+  // Normalize admin email
+  const normalizedAdminEmail = ADMIN_EMAIL.trim().toLowerCase();
+
   // Check if admin already exists
   const existing = await knex('users')
-    .where({ email: ADMIN_EMAIL })
+    .where({ email: normalizedAdminEmail })
     .first();
 
   if (existing) {
-    console.log(`Admin user already exists: ${ADMIN_EMAIL}`);
-    return;
+    throw new Error(`Admin user already exists: ${normalizedAdminEmail}`);
   }
 
   // Create admin user
@@ -38,7 +41,7 @@ exports.seed = async function(knex) {
 
   await knex('users').insert({
     user_id: userId,
-    email: ADMIN_EMAIL,
+    email: normalizedAdminEmail,
     password_hash: passwordHash,
     role: 'admin',
     email_verified: true, // Admin is pre-verified
@@ -46,6 +49,5 @@ exports.seed = async function(knex) {
     updated_at: now,
   });
 
-  console.log(`Admin user created: ${ADMIN_EMAIL}`);
-  // Password is stored in env var ADMIN_PASSWORD
+  console.log(`Admin user created: ${normalizedAdminEmail}`);
 };
