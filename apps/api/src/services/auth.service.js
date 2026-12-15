@@ -139,6 +139,10 @@ function createAuthService({
     if (!user) {
       throw new AppError('Invalid credentials', 401);
     }
+
+    if(!user.passwordHash) {
+      throw new AppError('Invalid credentials', 401);
+    }
     const valid = await argon2.verify(user.passwordHash, password);
     if (!valid) {
       throw new AppError('Invalid credentials', 401);
@@ -150,26 +154,9 @@ function createAuthService({
     }
 
     // Generate access token
-    const accessToken = jwtSigner(
-      { sub: user.userId, role: user.role, email: user.email },
-      { expiresIn: JWT_EXPIRES_IN }
-    );
+    const tokens = await issueTokensForUser(user);
 
-    // Generate and store refresh token
-    const refreshToken = refreshTokenGenerator();
-    const tokenHash = hashToken(refreshToken, refreshTokenPepper);
-    const now = nowProvider();
-    const expiresAt = new Date(now.getTime() + REFRESH_TOKEN_EXPIRES_IN_DAYS * 24 * 60 * 60 * 1000);
-
-    await refreshTokensRepository.create({
-      refreshTokenId: idGenerator(),
-      userId: user.userId,
-      tokenHash,
-      expiresAt,
-      createdAt: now,
-    });
-
-    return { accessToken, refreshToken };
+    return { accessToken, refreshToken } = tokens;
   }
 
     async function loginWithGoogle({ googleSub, email, name }) {

@@ -3,7 +3,7 @@ import request from "supertest";
 import jwt from "jsonwebtoken";
 import app from "../app.js";
 import { registerAndLogin } from "../test_helpers/authHelper.js";
-
+import {createCart} from "../test_helpers/cartHelper.js";
 function adminToken() {
   return jwt.sign(
     { sub: "admin-test", role: "admin" },
@@ -39,10 +39,7 @@ describe("POST /api/checkout", () => {
 
   test("should claim anonymous cart for the authenticated user when creating checkout", async () => {
     // Create anonymous cart
-    const createCartRes = await request(app).post("/api/cart");
-    expect(createCartRes.status).toBe(201);
-    const cartId = createCartRes.body.data.cartId;
-    const cartSecret = createCartRes.body.data.cartSecret;
+    const { cartId, cartSecret } = await createCart(app);
 
     // Create product (admin)
     const createProductRes = await request(app)
@@ -79,11 +76,15 @@ describe("POST /api/checkout", () => {
   });
 
   test("should create checkout and return totals in USD and VES when exchange rate exists", async () => {
-    // Arrange: create cart
-    const createCartRes = await request(app).post("/api/cart");
-    expect(createCartRes.status).toBe(201);
-    const cartId = createCartRes.body.data.cartId;
-    const cartSecret = createCartRes.body.data.cartSecret;
+    const fxRes = await request(app)
+      .post("/api/admin/fx/usd-ves")
+      .set("Authorization", `Bearer ${adminToken()}`)
+      .send({
+        rate: 40
+      });
+    expect(fxRes.status).toBe(200);
+
+    const { cartId, cartSecret } = await createCart(app);
 
     // Arrange: create product
     const createProductRes = await request(app)
@@ -105,16 +106,6 @@ describe("POST /api/checkout", () => {
       .send({ productId, quantity: 2 });
     expect(addItemRes.status).toBe(200);
 
-    // Arrange: patch cart metadata to VES
-    const patchRes = await request(app)
-      .patch(`/api/cart/${cartId}/metadata`)
-      .set("X-Cart-Secret", cartSecret)
-      .send({
-        displayCurrency: "VES",
-        exchangeRate: { usdToVes: 40, asOf: "2023-01-01T00:00:00.000Z" },
-      });
-    expect(patchRes.status).toBe(200);
-
     // Act: create checkout
     const checkoutRes = await request(app)
       .post("/api/checkout")
@@ -128,17 +119,22 @@ describe("POST /api/checkout", () => {
     expect(checkoutRes.body.data.totals.subtotalVES).toBe(800);
   });
 
-  test("should create checkout with subtotalVES null when exchange rate is missing", async () => {
-    const createCartRes = await request(app).post("/api/cart");
-    expect(createCartRes.status).toBe(201);
-    const cartId = createCartRes.body.data.cartId;
-    const cartSecret = createCartRes.body.data.cartSecret;
+  test("should not trust a client-supplied exchange rate", async () => {
+    const fxRes = await request(app)
+      .post("/api/admin/fx/usd-ves")
+      .set("Authorization", `Bearer ${adminToken()}`)
+      .send({
+        rate: 40
+      });
+    expect(fxRes.status).toBe(200);
+
+    const { cartId, cartSecret } = await createCart(app);
 
     const createProductRes = await request(app)
       .post("/api/products")
       .set("Authorization", `Bearer ${adminToken()}`)
       .send({
-        name: "Another Checkout Product",
+        name: "Rate attack Product",
         priceUSD: 10,
         stock: 5,
         category: "Test",
@@ -146,11 +142,21 @@ describe("POST /api/checkout", () => {
     expect(createProductRes.status).toBe(201);
     const productId = createProductRes.body.data.id;
 
-    const addItemRes = await request(app)
+    await request(app)
       .post(`/api/cart/${cartId}/items`)
       .set("X-Cart-Secret", cartSecret)
       .send({ productId, quantity: 1 });
-    expect(addItemRes.status).toBe(200);
+
+      await request(app)
+      .patch(`/api/cart/${cartId}/metadata`)
+      .set("X-Cart-Secret", cartSecret)
+      .send({ 
+        displayCurrency: "VES",
+        exchangeRate: {
+          usdToVes: 1,
+          asOf: new Date().toISOString()
+        } 
+      });
 
     const checkoutRes = await request(app)
       .post("/api/checkout")
@@ -158,9 +164,7 @@ describe("POST /api/checkout", () => {
       .send({ cartId });
 
     expect(checkoutRes.status).toBe(200);
-    expect(checkoutRes.body.data.totals.subtotalUSD).toBe(10);
-    expect(checkoutRes.body.data.totals.subtotalVES).toBeNull();
-    expect(checkoutRes.body.data.exchangeRate).toBeNull();
+    expect(checkoutRes.body.data.totals.subtotalVES).toBe(400)
   });
 
   test("should return 404 when cart does not exist", async () => {
@@ -174,9 +178,7 @@ describe("POST /api/checkout", () => {
   });
 
   test("should return 400 when cart is empty", async () => {
-    const createCartRes = await request(app).post("/api/cart");
-    expect(createCartRes.status).toBe(201);
-    const cartId = createCartRes.body.data.cartId;
+    const { cartId } = await createCart(app);
 
     const checkoutRes = await request(app)
       .post("/api/checkout")
@@ -188,11 +190,8 @@ describe("POST /api/checkout", () => {
   });
 
   test("should return 409 when cart is not active", async () => {
-    const createCartRes = await request(app).post("/api/cart");
-    expect(createCartRes.status).toBe(201);
-    const cartId = createCartRes.body.data.cartId;
-    const cartSecret = createCartRes.body.data.cartSecret;
-
+    const { cartId, cartSecret } = await createCart(app);
+    
     const createProductRes = await request(app)
       .post("/api/products")
       .set("Authorization", `Bearer ${adminToken()}`)
@@ -227,10 +226,7 @@ describe("POST /api/checkout", () => {
   });
 
   test("should return 409 when stock is insufficient at checkout", async () => {
-    const createCartRes = await request(app).post("/api/cart");
-    expect(createCartRes.status).toBe(201);
-    const cartId = createCartRes.body.data.cartId;
-    const cartSecret = createCartRes.body.data.cartSecret;
+    const { cartId, cartSecret } = await createCart(app);
 
     const createProductRes = await request(app)
       .post("/api/products")
@@ -295,10 +291,7 @@ describe("GET /api/checkout/:checkoutId", () => {
 
   test("should return 200 and the checkout when it exists", async () => {
     // Arrange: create anonymous cart
-    const createCartRes = await request(app).post("/api/cart");
-    expect(createCartRes.status).toBe(201);
-    const cartId = createCartRes.body.data.cartId;
-    const cartSecret = createCartRes.body.data.cartSecret;
+    const { cartId, cartSecret } = await createCart(app);
 
     // Arrange: create product (admin)
     const createProductRes = await request(app)
