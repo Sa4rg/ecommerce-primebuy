@@ -118,6 +118,20 @@ describe('auth.service', () => {
       .rejects.toMatchObject({ message: 'Invalid credentials', statusCode: 401 });
   });
 
+  it('should throw 401 when a google-only user tries a password login', async () => {
+    await usersRepository.createGoogleUser({
+      userId: 'google-user-1',
+      email: 'googleclient@email.com',
+      googleSub: 'google-sub-123',
+      name: 'Google User',
+      role: 'customer',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+    await expect(authService.login('googleclient@email.com', 'Password123!'))
+      .rejects.toMatchObject({ message: 'Invalid credentials', statusCode: 401 });
+  });
+
   // 8) refresh should return new accessToken and new refreshToken for valid refreshToken
   it('should return new accessToken and refreshToken for valid refreshToken', async () => {
     const user = await authService.register('refresh@email.com', 'Password123!');

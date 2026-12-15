@@ -49,11 +49,11 @@ function requireRole(...allowedRoles) {
   return (req, res, next) => {
     // requireAuth debe haber seteado req.user
     if (!req.user) {
-      return res.status(401).json({ success: false, message: "Unauthorized" });
+      return next(new AppError('Unauthorized', 401));
     }
 
     if (!allowedRoles.includes(req.user.role)) {
-      return res.status(403).json({ success: false, message: "Forbidden" });
+      return next(new AppError('Forbidden', 403));
     }
 
     return next();
