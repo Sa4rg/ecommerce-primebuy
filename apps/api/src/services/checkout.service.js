@@ -122,13 +122,13 @@ function createCheckoutService(deps = {}) {
     let subtotalVES = null;
     let exchangeRate = null;
 
-    // First, try to get exchange rate from cart metadata
-    let usdToVes = cart.metadata.exchangeRate?.usdToVes;
-    let asOf = cart.metadata.exchangeRate?.asOf;
+    // The server is the single source of truth for the exchange rate.
+    // Never use a rate that came from client input.
+    let usdToVes = null;
+    let asOf = null;
     let provider = "BCV";
 
-    // If no rate in cart, try to get latest from fxService
-    if ((!usdToVes || usdToVes <= 0) && fxService) {
+    if(fxService) {
       const latestRate = await fxService.getLatestRate("USD", "VES");
       if (latestRate) {
         usdToVes = latestRate.rate;
