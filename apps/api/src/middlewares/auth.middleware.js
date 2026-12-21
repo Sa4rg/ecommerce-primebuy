@@ -1,37 +1,18 @@
 const jwt = require('jsonwebtoken');
 const { AppError } = require('../utils/errors');
 const { JWT_SECRET } = require('../config/env');
+const { verifiedUserwithTokenOrError } = require('../utils/verifiedWhoUserIs');
 
 function requireAuth(req, res, next) {
   try {
     // Try to get token from cookie first (httpOnly - secure)
-    let token = req.cookies?.accessToken;
-
-    // Fallback to Authorization header (for backward compatibility or mobile apps)
-    if (!token) {
-      const authHeader = req.headers.authorization;
-      if (authHeader) {
-        const [scheme, headerToken] = authHeader.split(' ');
-        if (scheme === 'Bearer' && headerToken) {
-          token = headerToken;
-        }
-      }
-    }
-
-    // Token must exist
-    if (!token) {
-      throw new AppError('Unauthorized', 401);
-    }
-
-    // Verify token
-    const decoded = jwt.verify(token, JWT_SECRET);
-
-    // Attach user context to request
+    let user = verifiedUserwithTokenOrError(req);
+    
     req.user = {
-      userId: decoded.sub,
-      role: decoded.role,
-      email: decoded.email || null, 
-    };
+      userId: user.userId,
+      role: user.role,
+      email: user.email || null
+    }
 
     // Continue
     next();
