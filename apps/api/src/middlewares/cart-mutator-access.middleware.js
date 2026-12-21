@@ -1,26 +1,8 @@
-const jwt = require("jsonwebtoken");
 const { AppError } = require("../utils/errors");
 const { services } = require("../composition/root");
+const { verifiedUserwithTokenOrError } = require("../utils/verifiedWhoUserIs");
 
 const cartService = services.cartService;
-
-function tryParseAuthUser(req) {
-  const header = req.headers.authorization;
-  if (!header || typeof header !== "string") return null;
-
-  const [type, token] = header.split(" ");
-  if (type !== "Bearer" || !token) return null;
-
-  try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    return {
-      userId: decoded.sub,
-      role: decoded.role || "customer",
-    };
-  } catch {
-    return null;
-  }
-}
 
 function requireCartMutatorAccess() {
   return async (req, res, next) => {
@@ -30,9 +12,10 @@ function requireCartMutatorAccess() {
 
       // 1) If claimed => must be authenticated owner (or admin)
       if (cart.userId) {
-        const user = tryParseAuthUser(req) ?? req.user;
-
-        if (!user?.userId) {
+        let user;
+        try {
+          user = verifiedUserwithTokenOrError(req)
+        } catch {
           throw new AppError("Unauthorized", 401);
         }
 

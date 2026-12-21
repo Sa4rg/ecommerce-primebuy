@@ -1,6 +1,4 @@
-const jwt = require('jsonwebtoken');
 const { AppError } = require('../utils/errors');
-const { JWT_SECRET } = require('../config/env');
 const { verifiedUserwithTokenOrError } = require('../utils/verifiedWhoUserIs');
 
 function requireAuth(req, res, next) {
